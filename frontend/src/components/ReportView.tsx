@@ -32,7 +32,12 @@ function Card({ title, tip, children, className = '' }: {
             className="group relative inline-flex cursor-help text-gray-500 hover:text-accent focus-visible:text-accent"
           >
             <Info size={14} aria-hidden />
-            <span className="pointer-events-none absolute left-1/2 top-4 z-30 hidden w-72 -translate-x-1/2 whitespace-pre-line rounded-md border border-border bg-surface p-3 text-xs font-sans font-normal leading-relaxed normal-case tracking-normal text-gray-300 shadow-pop group-hover:block group-focus:block">
+            {/* left-anchored so the bubble never clips outside the viewport;
+                scrollable if the explanation is long on small screens */}
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute left-0 top-5 z-40 hidden w-80 max-w-[85vw] max-h-72 overflow-y-auto whitespace-pre-line rounded-lg border border-border bg-raised p-3.5 text-left text-[11px] font-sans font-normal leading-relaxed normal-case tracking-normal text-gray-200 shadow-pop group-hover:block group-focus:block"
+            >
               {tip}
             </span>
           </span>
@@ -43,9 +48,9 @@ function Card({ title, tip, children, className = '' }: {
   )
 }
 
-function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function Kpi({ label, value, sub, tip }: { label: string; value: string; sub?: string; tip?: string }) {
   return (
-    <div className="rounded-lg border border-border bg-panel p-3">
+    <div className="rounded-lg border border-border bg-panel p-3" title={tip}>
       <p className="text-[11px] font-medium text-gray-500">{label}</p>
       <p className="text-2xl font-display font-bold text-white mt-1">{value}</p>
       {sub && <p className="text-[11px] text-gray-500 mt-0.5">{sub}</p>}
@@ -58,6 +63,14 @@ const chartStyle = {
   labelStyle: { color: '#9ca3af' },
   itemStyle: { color: '#e5e7eb' },
 }
+
+// Axis-label styling shared by every chart so users always know what
+// each axis represents without guessing.
+const AXIS_LABEL = { fontSize: 9, fill: '#6b7280' } as const
+const xLabel = (value: string) =>
+  ({ value, position: 'insideBottom', offset: -2, style: AXIS_LABEL }) as const
+const yLabel = (value: string) =>
+  ({ value, angle: -90, position: 'insideLeft', offset: 10, style: AXIS_LABEL }) as const
 
 export default function ReportView({ posts, title, followers, savedMode, onClose }: {
   posts: Post[]
@@ -206,12 +219,14 @@ export default function ReportView({ posts, title, followers, savedMode, onClose
     setTimeout(() => setExported(false), 1500)
   }
 
-  const Hist = ({ data, name }: { data: ReturnType<typeof histogram>; name: string }) => (
+  const Hist = ({ data, name, xName }: {
+    data: ReturnType<typeof histogram>; name: string; xName: string
+  }) => (
     <ResponsiveContainer width="100%" height={170}>
       <ComposedChart data={data}>
         <CartesianGrid stroke="#2a2a33" vertical={false} />
-        <XAxis dataKey="label" tick={{ fontSize: 9, fill: '#6b7280' }} interval="preserveStartEnd" />
-        <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} allowDecimals={false} />
+        <XAxis dataKey="label" tick={{ fontSize: 9, fill: '#6b7280' }} interval="preserveStartEnd" label={xLabel(xName)} />
+        <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} allowDecimals={false} width={52} label={yLabel('nº de posts')} />
         <Tooltip {...chartStyle} />
         <Bar dataKey="count" name={name} fill="#fe2c55" opacity={0.75} radius={[3, 3, 0, 0]} />
         <Line dataKey="bell" name="Gauss" stroke="#25f4ee" dot={false} strokeWidth={1.5} />
@@ -262,12 +277,12 @@ export default function ReportView({ posts, title, followers, savedMode, onClose
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
         <Kpi label="Posts" value={`${r.n}`} />
         <Kpi label="Likes mediana" value={fmt(r.medLikes)} sub={`media ${fmt(r.meanLikes)}`} />
-        <Kpi label="Comentarios mediana" value={fmt(r.comments.length ? r.comments.slice().sort((a, b) => a - b)[Math.floor(r.comments.length / 2)] : 0)} />
-        <Kpi label="σ likes" value={fmt(r.sdLikes)} />
+        <Kpi label="Comentarios mediana" value={fmt(median(r.comments))} tip="La mitad de los posts tiene más comentarios que esto y la otra mitad menos. Más robusta que la media frente a virales." />
+        <Kpi label="σ likes" value={fmt(r.sdLikes)} tip="Desviación estándar de los likes: cuánto varía el rendimiento entre posts. Un post 'hit' está por encima de media + 1σ; 'viral' >2σ." />
         <Kpi label="Shares mediana" value={fmt(median(r.shares))} sub={`guardados ${fmt(median(r.saves))}`} />
-        {engRateViews != null && <Kpi label="Engagement/view" value={`${engRateViews.toFixed(2)}%`} sub="likes+com+shares ÷ views" />}
+        {engRateViews != null && <Kpi label="Engagement/view" value={`${engRateViews.toFixed(2)}%`} sub="likes+com+shares ÷ views" tip="Por cada 100 reproducciones, cuántas interacciones (likes + comentarios + shares) recibes de media." />}
         {engRate != null && <Kpi label="Engagement/seguidor" value={`${engRate.toFixed(2)}%`} sub={`${followers?.toLocaleString()} seguidores`} />}
-        <Kpi label="Hits >1σ" value={`${r.hits.length}`} sub={`virales >2σ: ${r.viral.length}`} />
+        <Kpi label="Hits >1σ" value={`${r.hits.length}`} sub={`virales >2σ: ${r.viral.length}`} tip="Posts que rinden por encima de media + 1σ de likes. Son los que debes analizar para replicar." />
         <Kpi
           label="Top post"
           value={r.top ? fmt((r.top.likes_count ?? 0) + (r.top.comments_count ?? 0)) : '—'}
@@ -277,31 +292,31 @@ export default function ReportView({ posts, title, followers, savedMode, onClose
 
       {/* distributions */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card title="Distribución likes + campana" tip={'Cada barra = cuántos posts caen en ese rango de likes. La curva cyan es la campana de Gauss esperada (μ, σ de tu data).\n\nCómo leerla: si la mayoría de posts está a la izquierda y pocos muy a la derecha, tu cuenta depende de virales puntuales. Los posts fuera de la campana a la derecha son los que debes replicar.'}>
-          <Hist data={histLikes} name="posts" />
+        <Card title="Distribución likes + campana" tip={'Eje X (abajo): rango de likes · Eje Y (izquierda): cuántos posts caen en ese rango. La curva cyan es la distribución normal esperada según tu media y desviación.\n\nCómo leerla: si casi todas las barras están a la izquierda y unas pocas muy a la derecha, la cuenta depende de virales puntuales. Los posts fuera de la curva, a la derecha, son los que debes analizar y replicar.'}>
+          <Hist data={histLikes} name="posts" xName="likes" />
         </Card>
-        <Card title="Distribución comentarios + campana" tip={'Igual que likes pero midiendo conversación.\n\nCómo leerla: muchos comentarios = comunidad comprometida (o polémica). Posts a la derecha de la curva generan debate — analiza sus captions/CTA.'}>
-          <Hist data={histComments} name="posts" />
+        <Card title="Distribución comentarios + campana" tip={'Eje X (abajo): rango de comentarios · Eje Y (izquierda): cuántos posts caen en ese rango. La curva cyan es la distribución normal esperada.\n\nCómo leerla: barras a la derecha = posts que generan conversación o debate. Compara su forma con la de likes: un post con likes normales pero muchos comentarios suele ser polémico o una pregunta que funcionó.'}>
+          <Hist data={histComments} name="posts" xName="comentarios" />
         </Card>
-        <Card title="Distribución views + campana" tip={'Solo posts con reproducciones (videos).\n\nCómo leerla: una campana ancha y plana = alcance impredecible; estrecha = alcance consistente. Compara views vs likes: views altas y likes bajos = el contenido entretiene pero no conecta.'}>
-          <Hist data={histViews} name="posts" />
+        <Card title="Distribución views + campana" tip={'Eje X (abajo): rango de reproducciones · Eje Y (izquierda): cuántos videos caen en ese rango. Solo cuenta posts con views.\n\nCómo leerla: campana ancha y plana = alcance impredecible; estrecha = alcance consistente. Crúzala con likes: muchas views y pocos likes = el contenido entretiene pero no conecta.'}>
+          <Hist data={histViews} name="posts" xName="reproducciones" />
         </Card>
       </div>
 
       {/* temporal */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card title="Engagement en el tiempo" tip={'Cada punto = likes + comentarios + compartidos de un post en orden cronológico.\n\nCómo leerla: busca tendencia, no picos aislados. Pendiente descendente = el formato agota a la audiencia; ascendente = estás mejorando. Picos repetidos tras cierto tipo de post = señal de qué funciona.'}>
+        <Card title="Engagement en el tiempo" tip={'Eje X (abajo): fecha de publicación · Eje Y (izquierda): engagement del post = likes + comentarios + compartidos. Cada punto es un post.\n\nCómo leerla: fíjate en la tendencia general, no en picos aislados. Si la línea baja, el formato se está agotando; si sube, vas mejorando. Picos repetidos tras cierto tipo de post = eso funciona.'}>
           <ResponsiveContainer width="100%" height={170}>
             <LineChart data={timeline}>
               <CartesianGrid stroke="#2a2a33" vertical={false} />
-              <XAxis dataKey="date" tick={{ fontSize: 9, fill: '#6b7280' }} />
-              <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} />
+              <XAxis dataKey="date" tick={{ fontSize: 9, fill: '#6b7280' }} label={xLabel('fecha de publicación')} />
+              <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} width={52} label={yLabel('engagement')} />
               <Tooltip {...chartStyle} />
               <Line dataKey="eng" name="engagement (L+C+S)" stroke="#fe2c55" dot={false} strokeWidth={1.5} />
             </LineChart>
           </ResponsiveContainer>
         </Card>
-        <Card title="Cuándo funciona — día × hora (engagement prom.)" tip={'Cada celda = engagement promedio de los posts publicados ese día y franja horaria. Más rojo = mejor rendimiento. Pasa el mouse para ver el número exacto.\n\nCómo leerla: publica en las celdas más rojas. Ojo: si una celda solo tiene 1 post, el promedio puede engañar — prioriza franjas con varios posts.'}>
+        <Card title="Cuándo funciona — día × hora (engagement prom.)" tip={'Filas: día de la semana · Columnas: franja horaria (0-4h … 20-24h). Cada celda = engagement promedio de los posts publicados ahí; cuanto más roja, mejor rindieron. Pasa el mouse sobre una celda para ver el número exacto.\n\nCómo leerla: publica en las celdas más rojas. Ojo: si una celda tiene un solo post, el promedio puede engañar — prioriza franjas donde ya tienes varios posts.'}>
           <div className="grid gap-1" style={{ gridTemplateColumns: `2rem repeat(${HOUR_B.length},1fr)` }}>
             <span />
             {HOUR_B.map((h) => <span key={h} className="text-[9px] text-gray-500 text-center">{h}h</span>)}
@@ -327,10 +342,10 @@ export default function ReportView({ posts, title, followers, savedMode, onClose
 
       {/* format */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card title="Por tipo / producto" tip={'Likes y comentarios promedio según el formato del post (Video, Slideshow/photo).\n\nCómo leerla: el formato con más likes prom. es tu caballo ganador — dedícale más volumen. Un formato con pocos posts pero buen promedio = oportunidad no explotada.'}>
+        <Card title="Por tipo / producto" tip={'Eje Y (izquierda): formato del post (Video, Slideshow/photo…) · Eje X (abajo): promedio por post de likes (rosa), comentarios (cyan) y compartidos (gris).\n\nCómo leerla: el formato con las barras más largas es tu caballo ganador — dedícale más volumen. Un formato con pocos posts pero buen promedio = oportunidad sin explotar.'}>
           <ResponsiveContainer width="100%" height={160}>
             <ComposedChart data={byType} layout="vertical">
-              <XAxis type="number" tick={{ fontSize: 9, fill: '#6b7280' }} />
+              <XAxis type="number" tick={{ fontSize: 9, fill: '#6b7280' }} label={xLabel('promedio por post')} />
               <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 9, fill: '#9ca3af' }} />
               <Tooltip {...chartStyle} />
               <Bar dataKey="avgLikes" name="likes prom." fill="#fe2c55" radius={[0, 3, 3, 0]} />
@@ -339,22 +354,22 @@ export default function ReportView({ posts, title, followers, savedMode, onClose
             </ComposedChart>
           </ResponsiveContainer>
         </Card>
-        <Card title="Duración de video (likes prom.)" tip={'Agrupa videos por duración y compara likes promedio.\n\nCómo leerla: si ≤15s gana, tu audiencia prefiere contenido rápido; si >60s gana, premia profundidad. Ajusta la duración de tus próximos videos al bucket ganador.'}>
+        <Card title="Duración de video (likes prom.)" tip={'Eje X (abajo): duración del video agrupada · Eje Y (izquierda): likes promedio de los videos de esa duración.\n\nCómo leerla: si gana ≤15s, tu audiencia prefiere contenido rápido; si gana >60s, premia la profundidad. Ajusta la duración de tus próximos videos al grupo ganador.'}>
           <ResponsiveContainer width="100%" height={160}>
             <ComposedChart data={byDur}>
-              <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#9ca3af' }} />
-              <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} />
+              <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#9ca3af' }} label={xLabel('duración del video')} />
+              <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} width={52} label={yLabel('likes prom.')} />
               <Tooltip {...chartStyle} />
               <Bar dataKey="avgLikes" name="likes prom." fill="#fe2c55" radius={[3, 3, 0, 0]} />
             </ComposedChart>
           </ResponsiveContainer>
         </Card>
-        <Card title="Slideshows — nº de slides (likes prom.)" tip={'Compara likes promedio según cuántas imágenes tiene el slideshow.\n\nCómo leerla: el bucket ganador te dice cuántas slides crear. En general: 4-6 funciona para tutoriales, 10+ para storytelling detallado. Evita el bucket con peor promedio.'}>
+        <Card title="Slideshows — nº de slides (likes prom.)" tip={'Eje X (abajo): cuántas imágenes tiene el slideshow · Eje Y (izquierda): likes promedio de los slideshows de ese tamaño.\n\nCómo leerla: el grupo ganador te dice cuántas slides crear. Regla práctica: 4-6 funciona para tutoriales, 10+ para storytelling detallado. Evita el grupo con peor promedio.'}>
           {slideshowSlides.length ? (
             <ResponsiveContainer width="100%" height={160}>
               <ComposedChart data={slideshowSlides}>
-                <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#9ca3af' }} />
-                <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} />
+                <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#9ca3af' }} label={xLabel('nº de slides')} />
+                <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} width={52} label={yLabel('likes prom.')} />
                 <Tooltip {...chartStyle} />
                 <Bar dataKey="avgLikes" name="likes prom." fill="#25f4ee" radius={[3, 3, 0, 0]} />
               </ComposedChart>
@@ -366,10 +381,10 @@ export default function ReportView({ posts, title, followers, savedMode, onClose
       {/* categories — cross-analysis */}
       {catReport.rows.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Card title="Likes prom. por categoría" tip={'Cada barra = likes promedio de los posts con esa categoría (un post con varias categorías cuenta en cada una). La línea cyan punteada es la media global del filtro.\n\nCómo leerla: barras por encima de la línea = tus temas ganadores; debajo = temas que arrastran el promedio. No es causalidad — una categoría puede ganar porque le echas más ganas a esos posts.'}>
+          <Card title="Likes prom. por categoría" tip={'Eje Y (izquierda): categoría · Eje X (abajo): likes promedio de sus posts. La línea cyan punteada = media global de todos los posts filtrados (un post con varias categorías cuenta en cada una).\n\nCómo leerla: barras que pasan la línea = temas ganadores; las que se quedan cortas arrastran el promedio. Ojo: no es causalidad — puede ganar porque le echas más ganas a esos posts.'}>
             <ResponsiveContainer width="100%" height={Math.max(120, catReport.rows.length * 36)}>
               <ComposedChart data={catReport.rows} layout="vertical">
-                <XAxis type="number" tick={{ fontSize: 9, fill: '#6b7280' }} />
+                <XAxis type="number" tick={{ fontSize: 9, fill: '#6b7280' }} label={xLabel('likes promedio')} />
                 <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 9, fill: '#9ca3af' }} />
                 <Tooltip {...chartStyle} />
                 <ReferenceLine x={catReport.globalAvgLikes} stroke="#25f4ee" strokeDasharray="4 4" />
@@ -423,12 +438,12 @@ export default function ReportView({ posts, title, followers, savedMode, onClose
 
       {/* matrix + correlations */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card title="Matriz likes × comments (cuadrantes)" tip={'Cada punto es un post. Las líneas cyan punteadas son los promedios: dividen el mapa en 4 cuadrantes.\n\nArriba-derecha: virales (likes+comments altos) → replica su formato/tema.\nArriba-izquierda: controversial (muchos comments, pocos likes) → debate, revisa si te conviene.\nAbajo-derecha: sleeper (likes altos, pocos comments) → contenido aspiracional, agrega CTA de comentario.\nAbajo-izquierda: bajo rendimiento → evita repetir.'}>
+        <Card title="Matriz likes × comments (cuadrantes)" tip={'Eje X (abajo): likes · Eje Y (izquierda): comentarios. Cada punto es un post; las líneas cyan punteadas son los promedios y dividen el mapa en 4 cuadrantes.\n\nArriba-derecha: viral (mucho de ambos) → replica su formato/tema.\nArriba-izquierda: controversial (muchos comentarios, pocos likes) → debate, revisa si te conviene.\nAbajo-derecha: sleeper (muchos likes, pocos comentarios) → contenido aspiracional, agrega un CTA de comentario.\nAbajo-izquierda: bajo rendimiento → evita repetir.'}>
           <ResponsiveContainer width="100%" height={220}>
             <ScatterChart>
               <CartesianGrid stroke="#2a2a33" />
-              <XAxis dataKey="x" name="likes" tick={{ fontSize: 9, fill: '#6b7280' }} />
-              <YAxis dataKey="y" name="comments" tick={{ fontSize: 9, fill: '#6b7280' }} />
+              <XAxis type="number" dataKey="x" name="likes" tick={{ fontSize: 9, fill: '#6b7280' }} label={xLabel('likes')} />
+              <YAxis type="number" dataKey="y" name="comments" tick={{ fontSize: 9, fill: '#6b7280' }} width={52} label={yLabel('comentarios')} />
               <Tooltip {...chartStyle} cursor={{ strokeDasharray: '3 3' }} />
               <ReferenceLine x={r.meanLikes} stroke="#25f4ee" strokeDasharray="4 4" />
               <ReferenceLine y={meanComments} stroke="#25f4ee" strokeDasharray="4 4" />
@@ -436,10 +451,10 @@ export default function ReportView({ posts, title, followers, savedMode, onClose
             </ScatterChart>
           </ResponsiveContainer>
           <p className="text-[11px] text-gray-500 mt-1">
-            Cuadrantes: ↑↑ viral · comentarios↑/likes↓ controversial · likes↑/comentarios↓ sleeper
+            Líneas cyan = promedios. Cuadrantes: ↗↗ viral · ↖ controversial · ↘ sleeper · ↙ bajo rendimiento
           </p>
         </Card>
-        <Card title="Correlaciones vs likes (Pearson r)" tip={'r va de -1 a +1: positivo = más de eso → más likes; negativo = más de eso → menos likes; ~0 = no influye.\n\nCómo usarla: r>0.3 fuerte → potencia ese feature (ej. si “preguntas” es positivo, cierra captions con pregunta). r<-0.3 → reduce ese feature. Verde = te favorece, rojo = te perjudica.'}>
+        <Card title="Correlaciones vs likes (Pearson r)" tip={'Cada fila mide cuánto se relaciona ese feature con los likes, de -1 a +1: positivo = más de eso suele traer más likes; negativo = menos; cerca de 0 = no influye.\n\nCómo usarla: r > 0.3 → potencia ese feature (si “preguntas” sale positivo, cierra captions con pregunta). r < -0.3 → redúcelo. Verde = te favorece, rojo = te perjudica. Ojo: correlación no es causalidad — úsalo como pista, no como ley.'}>
           <table className="w-full text-xs">
             <tbody>
               {corrs.map((c) => (
@@ -474,16 +489,16 @@ export default function ReportView({ posts, title, followers, savedMode, onClose
 
       {/* linguistic */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card title="Términos del caption (≥2 posts)" tip={'Palabras más frecuentes en tus captions (sin conectores) ordenadas por likes promedio de los posts que las usan.\n\nCómo leerla: los términos de arriba son tus temas ganadores — úsalos más. Si un tema recurrente está abajo, plantéate dejarlo o cambiar el enfoque.'}>
+        <Card title="Términos del caption (≥2 posts)" tip={'Tabla con las palabras más usadas en tus captions (sin conectores), ordenadas por likes promedio de los posts que las usan. Columnas: término · nº de posts que lo usan · likes promedio.\n\nCómo leerla: los términos de arriba son tus temas ganadores — úsalos más. Si un tema recurrente está abajo, cambia el enfoque o déjalo.'}>
           <TermTable rows={terms} name="término" />
         </Card>
-        <Card title="Hashtags (≥2 posts)" tip={'Hashtags ordenados por likes promedio de los posts donde aparecen (mínimo 2 posts para no dar falsos positivos).\n\nCómo leerla: prioriza los hashtags del top en nuevos posts; descarta los que arrastran el promedio hacia abajo.'}>
+        <Card title="Hashtags (≥2 posts)" tip={'Tabla de hashtags ordenados por likes promedio de los posts donde aparecen (mínimo 2 posts para evitar falsos positivos). Columnas: hashtag · nº de posts · likes promedio.\n\nCómo leerla: prioriza los del top en nuevos posts; descarta los que arrastran el promedio hacia abajo.'}>
           <TermTable rows={tags.map((t) => ({ ...t, term: `#${t.term}` }))} name="hashtag" />
         </Card>
       </div>
 
       {/* deep analysis */}
-      <Card title="Análisis profundo — transcript · OCR slides · comentarios" tip={'Carga datos pesados (transcripción, OCR de slides, comentarios) post por post — solo se calcula al pulsar el botón.\n\nQué aporta: palabras/min mide ritmo de habla en los videos; palabras gancho muestra cómo abren los videos; términos OCR revela qué texto ponen en las imágenes los mejores slideshows.'}>
+      <Card title="Análisis profundo — transcript · OCR slides · comentarios" tip={'Carga datos pesados (transcripción, OCR de slides, comentarios) post por post — solo se calcula al pulsar el botón.\n\nQué aporta: “palabras/min” mide el ritmo de habla de los videos; “palabras gancho” muestra cómo abren tus videos los primeros 3 segundos; “términos OCR” revela qué texto ponen en las imágenes los mejores slideshows.'}>
         {!deep && (
           <div className="flex items-center gap-3">
             <button
@@ -533,7 +548,7 @@ export default function ReportView({ posts, title, followers, savedMode, onClose
 
       {/* saved-mode leaderboard */}
       {savedMode && (
-        <Card title="Leaderboard por cuenta (biblioteca)" tip={'Promedios por cada cuenta dueña de los posts que guardaste (aparecen todas, aunque no las analices como perfil).\n\nCómo leerla: las cuentas del top son tu referencia — estudia qué hacen sus posts. Si guardaste mucho de una cuenta con promedio bajo, quizá guardas por gusto, no por estrategia.'}>
+        <Card title="Leaderboard por cuenta (biblioteca)" tip={'Tabla de promedios por cada cuenta dueña de los posts que guardaste (incluye cuentas que nunca analizaste como perfil). Columnas: cuenta · nº de posts guardados · likes, comentarios y shares promedio.\n\nCómo leerla: las cuentas del top son tu referencia — estudia qué hacen sus posts. Si guardaste mucho de una cuenta con promedio bajo, quizá guardas por gusto y no por estrategia.'}>
           <table className="w-full text-xs">
             <thead><tr className="text-left text-gray-500">
               <th className="py-1 font-normal">Cuenta</th><th className="font-normal">Posts</th>
@@ -555,7 +570,7 @@ export default function ReportView({ posts, title, followers, savedMode, onClose
       )}
 
       {/* hits list */}
-      <Card title="Posts que replicar — hits >1σ" tip={'Posts por encima de 1 desviación estándar sobre la media; en verde los >2σ (virales). z indica cuántas desviaciones están sobre el promedio.\n\nCómo leerla: esta es tu lista de oro. Abre cada post, mira su formato/caption/slides y extrae el patrón para replicarlo. Si la lista está vacía, ningún post destaca — sube el volumen o varía el formato.'}>
+      <Card title="Posts que replicar — hits >1σ" tip={'Lista de posts por encima de 1 desviación estándar (σ) sobre la media de likes; en verde los >2σ (virales). “z” = cuántas σ está cada post sobre el promedio.\n\nCómo leerla: es tu lista de oro. Abre cada post, mira su formato/caption/slides y extrae el patrón para replicarlo. Lista vacía = ningún post destaca: sube el volumen o varía el formato.'}>
         <div className="space-y-1">
           {r.viral.map((p) => (
             <a key={p.id} href={p.url ?? '#'} target="_blank" rel="noreferrer"

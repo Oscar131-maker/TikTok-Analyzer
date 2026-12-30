@@ -18,6 +18,7 @@ export default function SlideAnnotator({ slide, postId, onChanged }: Props) {
   const [drawing, setDrawing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [slateMsg, setSlateMsg] = useState('')
   const [natural, setNatural] = useState<[number, number] | null>(null)
 
   const [draft, setDraft] = useState(slide.ocr_text ?? '')
@@ -57,9 +58,13 @@ export default function SlideAnnotator({ slide, postId, onChanged }: Props) {
   const undoOcr = () => { setDraft(savedText); setOcrMsg('') }
 
   const copySlideOcr = async () => {
-    await navigator.clipboard.writeText(draft)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    try {
+      await navigator.clipboard.writeText(draft)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch (e) {
+      setOcrMsg(`No se pudo copiar: ${(e as Error).message}`)
+    }
   }
 
   const pos = (e: React.MouseEvent) => {
@@ -104,6 +109,7 @@ export default function SlideAnnotator({ slide, postId, onChanged }: Props) {
     const slate = canvasRef.current
     if (!slate) return
     setSaving(true)
+    setSlateMsg('')
     try {
       // White slate + strokes, exported at the image's natural resolution
       const out = document.createElement('canvas')
@@ -114,10 +120,15 @@ export default function SlideAnnotator({ slide, postId, onChanged }: Props) {
       ctx.fillRect(0, 0, out.width, out.height)
       ctx.drawImage(slate, 0, 0, slate.width, slate.height, 0, 0, out.width, out.height)
       const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/png'))
-      if (blob) {
-        await api.saveAnnotation(postId, slide.n, blob)
-        setSaved(true)
+      if (!blob) {
+        setSlateMsg('Error: no se pudo exportar la imagen')
+        return
       }
+      await api.saveAnnotation(postId, slide.n, blob)
+      setSaved(true)
+      setSlateMsg('Guardada')
+    } catch (e) {
+      setSlateMsg(`Error al guardar: ${(e as Error).message}`)
     } finally {
       setSaving(false)
     }
@@ -221,6 +232,11 @@ export default function SlideAnnotator({ slide, postId, onChanged }: Props) {
               >
                 Ver anotación previa
               </a>
+            )}
+            {slateMsg && (
+              <span className={`text-[11px] ${slateMsg.startsWith('Error') ? 'text-red-400' : 'text-gray-500'}`}>
+                {slateMsg}
+              </span>
             )}
           </div>
         </div>

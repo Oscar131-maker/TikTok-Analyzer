@@ -25,8 +25,12 @@ export default function NotesModal({
   onClose: () => void
 }) {
   const [notes, setNotes] = useState<ProfileNote[] | null>(null)
+  const [error, setError] = useState('')
 
-  const reload = () => api.profileNotes(username).then(setNotes)
+  const reload = () =>
+    api.profileNotes(username)
+      .then((n) => { setNotes(n); setError('') })
+      .catch((e) => setError((e as Error).message))
   useEffect(() => {
     reload()
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -47,10 +51,21 @@ export default function NotesModal({
           </button>
         </div>
         <div className="p-5 space-y-3">
-          {notes === null && (
+          {notes === null && !error && (
             <p className="flex items-center gap-2 text-sm text-gray-500">
               <Loader2 size={14} className="animate-spin" aria-hidden /> Cargando…
             </p>
+          )}
+          {error && (
+            <div className="flex items-center gap-3">
+              <p className="text-sm text-red-400">No se pudieron cargar las notas: {error}</p>
+              <button
+                onClick={reload}
+                className="px-2 py-1 rounded border border-border text-xs text-gray-300 hover:border-accent"
+              >
+                Reintentar
+              </button>
+            </div>
           )}
           {notes?.length === 0 && (
             <p className="text-sm text-gray-500">Sin notas en esta cuenta. Agrégalas desde la pestaña "Notas" de cada post.</p>
@@ -77,7 +92,7 @@ export default function NotesModal({
                 )}
                 <span className="flex-1" />
                 <button
-                  onClick={() => api.deleteNote(n.id).then(reload)}
+                  onClick={() => api.deleteNote(n.id).then(reload).catch(() => {})}
                   className="text-gray-500 hover:text-red-400"
                 >
                   borrar

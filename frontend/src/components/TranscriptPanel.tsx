@@ -36,11 +36,11 @@ export default function TranscriptPanel({ post }: { post: PostDetail }) {
     setActiveSeg(idx)
     if (player === 'video' && videoRef.current) {
       videoRef.current.currentTime = t
-      videoRef.current.play()
+      videoRef.current.play()?.catch(() => {})
     }
     if (player === 'audio' && audioRef.current) {
       audioRef.current.currentTime = t
-      audioRef.current.play()
+      audioRef.current.play()?.catch(() => {})
     }
     if (player === 'none') {
       // nothing visible — still move cursors for later toggling

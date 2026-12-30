@@ -19,7 +19,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # backend/
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, main
+from app import auth, db, main
+
+# A real backend/.env may enable the login gate (APP_USER + APP_PASSWORD) and
+# config's load_dotenv re-populates os.environ at import — popping env vars
+# here is useless. Force the gate off instead; auth tests toggle
+# auth.APP_USER/APP_PASSWORD explicitly when they need it.
+auth.APP_USER = ""
+auth.APP_PASSWORD = ""
+auth.APP_PASSWORD_HASH = ""
 
 
 @pytest.fixture(scope="session")

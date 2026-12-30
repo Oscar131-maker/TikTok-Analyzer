@@ -5,7 +5,7 @@ import type { Category, Job, PostDetail } from '../types'
 import Progress from './Progress'
 import SlideAnnotator from './SlideAnnotator'
 import TranscriptPanel from './TranscriptPanel'
-import { confirmDialog } from './Toast'
+import { confirmDialog, toast } from './Toast'
 
 const TABS = ['Media', 'Clips', 'Audio', 'Transcripción', 'Caption', 'Comentarios', 'Métricas', 'Slides', 'Notas'] as const
 type Tab = (typeof TABS)[number]
@@ -59,6 +59,7 @@ export default function PostModal({
   onDeleted?: () => void
 }) {
   const [post, setPost] = useState<PostDetail | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('Media')
   const [slideIdx, setSlideIdx] = useState(0)
   const [noteKind, setNoteKind] = useState('general')
@@ -71,23 +72,60 @@ export default function PostModal({
   const clipVideo = useRef<HTMLVideoElement | null>(null)
   const clipEnd = useRef<number | null>(null)
 
-  const reload = async () => setPost(await api.postDetail(postId))
+  const reload = async () => {
+    try {
+      setPost(await api.postDetail(postId))
+      setLoadError(null)
+    } catch (e) {
+      setLoadError((e as Error).message)
+    }
+  }
 
   useEffect(() => {
+    // Reset per-post UI state so switching posts never leaks the previous
+    // tab, slide index or clip job into the new post.
+    setPost(null)
+    setLoadError(null)
+    setTab('Media')
+    setSlideIdx(0)
+    setCatMenu(false)
+    setClipJob(null)
+    clipEnd.current = null
     reload()
     api.categories().then(setAllCats).catch(() => {})
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [postId])
 
   if (!post) {
     return (
       <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50">
-        <div className="flex items-center gap-2 text-gray-400 text-sm">
-          <Loader2 size={16} className="animate-spin" aria-hidden />
-          Cargando post…
-        </div>
+        {loadError ? (
+          <div className="flex flex-col items-center gap-3 text-center">
+            <p className="text-sm text-red-400">No se pudo cargar el post: {loadError}</p>
+            <div className="flex gap-2">
+              <button
+                onClick={reload}
+                className="px-3 py-1.5 rounded-md bg-panel border border-border text-xs text-gray-200 hover:border-accent"
+              >
+                Reintentar
+              </button>
+              <button
+                onClick={onClose}
+                className="px-3 py-1.5 rounded-md border border-border text-xs text-gray-400 hover:text-gray-200"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 text-gray-400 text-sm">
+            <Loader2 size={16} className="animate-spin" aria-hidden />
+            Cargando post…
+          </div>
+        )}
       </div>
     )
   }
@@ -118,18 +156,26 @@ export default function PostModal({
 
   const addNote = async () => {
     if (!noteText.trim()) return
-    await api.addNote(postId, noteKind, noteText.trim())
-    setNoteText('')
-    await reload()
+    try {
+      await api.addNote(postId, noteKind, noteText.trim())
+      setNoteText('')
+      await reload()
+    } catch (e) {
+      toast(`No se pudo guardar la nota: ${(e as Error).message}`, 'error')
+    }
   }
 
   const copyAllOcr = async () => {
-    // Refetch so manually edited+saved OCR is always what gets copied
-    const fresh = await api.postDetail(post.id)
-    const blocks = fresh.slides.map((s) => `Slide ${s.n}\n${s.ocr_text ?? ''}`)
-    await navigator.clipboard.writeText(`Enlace: ${post.url ?? ''}\n` + blocks.join('\n'))
-    setCopiedAll(true)
-    setTimeout(() => setCopiedAll(false), 1500)
+    try {
+      // Refetch so manually edited+saved OCR is always what gets copied
+      const fresh = await api.postDetail(post.id)
+      const blocks = fresh.slides.map((s) => `Slide ${s.n}\n${s.ocr_text ?? ''}`)
+      await navigator.clipboard.writeText(`Enlace: ${post.url ?? ''}\n` + blocks.join('\n'))
+      setCopiedAll(true)
+      setTimeout(() => setCopiedAll(false), 1500)
+    } catch (e) {
+      toast(`No se pudo copiar: ${(e as Error).message}`, 'error')
+    }
   }
 
   const media = post.media
@@ -143,18 +189,26 @@ export default function PostModal({
     const next = assignedIds.includes(id)
       ? assignedIds.filter((x) => x !== id)
       : [...assignedIds, id]
-    await api.setPostCategories(post.id, next)
-    await reload()
+    try {
+      await api.setPostCategories(post.id, next)
+      await reload()
+    } catch (e) {
+      toast(`No se pudo actualizar categorías: ${(e as Error).message}`, 'error')
+    }
   }
 
   const createCat = async () => {
     const name = newCat.trim()
     if (!name) return
-    const c = await api.createCategory(name)
-    setAllCats((prev) => (prev.some((x) => x.id === c.id) ? prev : [...prev, c]))
-    await api.setPostCategories(post.id, [...assignedIds, c.id])
-    setNewCat('')
-    await reload()
+    try {
+      const c = await api.createCategory(name)
+      setAllCats((prev) => (prev.some((x) => x.id === c.id) ? prev : [...prev, c]))
+      await api.setPostCategories(post.id, [...assignedIds, c.id])
+      setNewCat('')
+      await reload()
+    } catch (e) {
+      toast(`No se pudo crear la categoría: ${(e as Error).message}`, 'error')
+    }
   }
 
   return (
@@ -168,6 +222,9 @@ export default function PostModal({
           <div className="flex items-center gap-3 text-sm">
             <span className="font-semibold text-white">@{post.profile_username}</span>
             <span className="text-gray-500">{post.type}{post.product_type ? ` · ${post.product_type}` : ''}</span>
+            {post.video_duration != null && post.video_duration > 0 && (
+              <span className="text-gray-500">{Math.round(post.video_duration)}s</span>
+            )}
             {post.timestamp && (
               <span className="text-gray-500">{new Date(post.timestamp).toLocaleString()}</span>
             )}
@@ -281,9 +338,13 @@ export default function PostModal({
                               danger: true,
                             })
                             if (!ok) return
-                            await api.deleteCategory(c.id)
-                            setAllCats((prev) => prev.filter((x) => x.id !== c.id))
-                            await reload()
+                            try {
+                              await api.deleteCategory(c.id)
+                              setAllCats((prev) => prev.filter((x) => x.id !== c.id))
+                              await reload()
+                            } catch (e) {
+                              toast(`No se pudo eliminar la categoría: ${(e as Error).message}`, 'error')
+                            }
                           }}
                           title="Eliminar categoría"
                           className="mr-1 hidden rounded p-1 text-gray-600 hover:text-red-400 group-hover/cat:block"
@@ -549,8 +610,8 @@ export default function PostModal({
                         if (!v) return
                         v.currentTime = c.start_s
                         clipEnd.current = c.end_s
-                        v.play().catch(() => {})
-                        v.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                        v.play()?.catch(() => {})
+                        v.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
                       }}
                       title={`Reproducir clip ${c.n}`}
                       className="group rounded-lg overflow-hidden border border-border bg-panel text-left hover:border-accent transition"
@@ -672,7 +733,13 @@ export default function PostModal({
                       </span>
                       <p className="text-gray-200 mt-1">{n.text}</p>
                     </div>
-                    <button onClick={() => api.deleteNote(n.id).then(reload)} className="text-gray-500 hover:text-red-400 text-xs">
+                    <button
+                      onClick={() =>
+                        api.deleteNote(n.id)
+                          .then(reload)
+                          .catch((e) => toast(`No se pudo borrar la nota: ${(e as Error).message}`, 'error'))}
+                      className="text-gray-500 hover:text-red-400 text-xs"
+                    >
                       borrar
                     </button>
                   </li>

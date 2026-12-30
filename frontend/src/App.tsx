@@ -48,6 +48,9 @@ export default function App() {
     setLoadingPosts(true)
     try {
       setPosts(await api.posts(username))
+    } catch (e) {
+      setPosts([])
+      toast(`No se pudieron cargar los posts de @${username}: ${(e as Error).message}`, 'error')
     } finally {
       setLoadingPosts(false)
     }
@@ -62,9 +65,21 @@ export default function App() {
       const list = await api.savedPosts()
       setPosts(list)
       setSavedCount(list.length)
+    } catch (e) {
+      setPosts([])
+      toast(`No se pudieron cargar los posts guardados: ${(e as Error).message}`, 'error')
     } finally {
       setLoadingPosts(false)
     }
+  }, [])
+
+  /** Back to the initial view: the scrape form (new account) + empty state. */
+  const goHome = useCallback(() => {
+    setActive(null)
+    setPosts([])
+    setOpenPost(null)
+    setReportMode(false)
+    setLogsMode(false)
   }, [])
 
   useEffect(() => {
@@ -133,6 +148,7 @@ export default function App() {
         onSelect={selectProfile}
         savedCount={savedCount}
         onSelectSaved={selectSaved}
+        onAddAccount={goHome}
         onDeleteProfile={deleteProfile}
         logsActive={logsMode}
         onSelectLogs={() => {
@@ -282,7 +298,7 @@ export default function App() {
       {showNotes && active && (
         <NotesModal
           username={active}
-          onOpenPost={(id) => setOpenPost(id)}
+          onOpenPost={(id) => { setOpenPost(id); setShowNotes(false) }}
           onClose={() => setShowNotes(false)}
         />
       )}

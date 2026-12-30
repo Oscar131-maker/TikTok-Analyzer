@@ -64,7 +64,11 @@ export default function LogPanel() {
   }, [entries, open])
 
   const clear = async () => {
-    await fetch('/api/logs', { method: 'DELETE' })
+    try {
+      await fetch('/api/logs', { method: 'DELETE' })
+    } catch {
+      /* backend down — clear locally anyway */
+    }
     setEntries([])
     lastId.current = 0
     setHasError(false)
