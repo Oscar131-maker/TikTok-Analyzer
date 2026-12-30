@@ -22,7 +22,7 @@ import time
 from .config import (APP_PASSWORD, APP_PASSWORD_HASH, APP_USER, AUTH_SECRET,
                      SESSION_TTL_DAYS)
 
-COOKIE_NAME = "ia_session"
+COOKIE_NAME = "ta_session"
 PBKDF2_ITERATIONS = 600_000
 LOGIN_MAX_ATTEMPTS = 10
 LOGIN_WINDOW_SECONDS = 300

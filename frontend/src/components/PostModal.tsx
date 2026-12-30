@@ -5,6 +5,7 @@ import type { Category, Job, PostDetail } from '../types'
 import Progress from './Progress'
 import SlideAnnotator from './SlideAnnotator'
 import TranscriptPanel from './TranscriptPanel'
+import { confirmDialog } from './Toast'
 
 const TABS = ['Media', 'Clips', 'Audio', 'Transcripción', 'Caption', 'Comentarios', 'Métricas', 'Slides', 'Notas'] as const
 type Tab = (typeof TABS)[number]
@@ -180,7 +181,13 @@ export default function PostModal({
             {post.source === 'manual' && onDeleted && (
               <button
                 onClick={async () => {
-                  if (!window.confirm('¿Eliminar este post y su media de la biblioteca?')) return
+                  const ok = await confirmDialog({
+                    title: 'Eliminar este post',
+                    body: 'Se eliminará el post y su media de la biblioteca.',
+                    confirmLabel: 'Eliminar',
+                    danger: true,
+                  })
+                  if (!ok) return
                   await api.deletePost(post.id)
                   onDeleted()
                   onClose()
@@ -267,7 +274,13 @@ export default function PostModal({
                         </button>
                         <button
                           onClick={async () => {
-                            if (!window.confirm(`¿Eliminar la categoría "${c.name}"? Se quitará de todos los posts.`)) return
+                            const ok = await confirmDialog({
+                              title: `Eliminar la categoría "${c.name}"`,
+                              body: 'Se quitará de todos los posts.',
+                              confirmLabel: 'Eliminar',
+                              danger: true,
+                            })
+                            if (!ok) return
                             await api.deleteCategory(c.id)
                             setAllCats((prev) => prev.filter((x) => x.id !== c.id))
                             await reload()

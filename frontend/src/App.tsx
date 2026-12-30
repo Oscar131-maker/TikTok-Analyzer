@@ -13,6 +13,7 @@ import ReportView from './components/ReportView'
 import LogsView from './components/LogsView'
 import Progress from './components/Progress'
 import FilterBar, { EMPTY_FILTERS, applyFilters, sortPosts } from './components/FilterBar'
+import { Toasts, confirmDialog, toast } from './components/Toast'
 import type { Post, Profile } from './types'
 
 const SAVED = '__saved__'
@@ -95,9 +96,13 @@ export default function App() {
   const deleteProfile = useCallback(async (username: string) => {
     const prof = profiles.find((p) => p.username === username)
     const n = prof?.stored_posts ?? 0
-    if (!window.confirm(
-      `¿Eliminar @${username} y sus ${n} posts de la base de datos?\nEsta acción no se puede deshacer.`,
-    )) return
+    const ok = await confirmDialog({
+      title: `Eliminar @${username}`,
+      body: `Se eliminarán sus ${n} posts de la base de datos.\nEsta acción no se puede deshacer.`,
+      confirmLabel: 'Eliminar',
+      danger: true,
+    })
+    if (!ok) return
     try {
       await api.deleteProfile(username)
       await refreshProfiles()
@@ -107,7 +112,7 @@ export default function App() {
         setOpenPost(null)
       }
     } catch (e) {
-      window.alert(`No se pudo eliminar @${username}: ${(e as Error).message}`)
+      toast(`No se pudo eliminar @${username}: ${(e as Error).message}`, 'error')
     }
   }, [profiles, active, refreshProfiles])
 
@@ -282,6 +287,7 @@ export default function App() {
         />
       )}
       <LogPanel />
+      <Toasts />
     </div>
   )
 }
