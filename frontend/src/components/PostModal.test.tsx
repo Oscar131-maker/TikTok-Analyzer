@@ -69,12 +69,42 @@ describe('PostModal', () => {
     expect(clipsTab.textContent).toContain('2')
   })
 
-  it('hides the Clips tab for non-video posts', async () => {
+  it('video posts show video tabs and hide Slides', async () => {
+    vi.mocked(api.postDetail).mockResolvedValue(DETAIL)
+    render(<PostModal postId="p1" onClose={vi.fn()} />)
+    await screen.findByText('@natgeo')
+    for (const t of ['Media', 'Audio', 'Transcripción', 'Caption',
+                     'Comentarios', 'Métricas', 'Notas']) {
+      expect(screen.getByRole('button', { name: t })).toBeTruthy()
+    }
+    expect(screen.getByRole('button', { name: /^clips/i })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Slides' })).toBeNull()
+  })
+
+  it('slideshow posts hide video-only tabs but keep Audio and Slides', async () => {
     vi.mocked(api.postDetail).mockResolvedValue({
       ...DETAIL, type: 'Slideshow', product_type: null, clips: [],
     })
     render(<PostModal postId="p1" onClose={vi.fn()} />)
     await screen.findByText('@natgeo')
+    expect(screen.getByRole('button', { name: 'Slides' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Audio' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /clips/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Transcripción' })).toBeNull()
+  })
+
+  it('other post types only get the minimal tab set', async () => {
+    vi.mocked(api.postDetail).mockResolvedValue({
+      ...DETAIL, type: 'Image', product_type: null, clips: [],
+    })
+    render(<PostModal postId="p1" onClose={vi.fn()} />)
+    await screen.findByText('@natgeo')
+    for (const t of ['Media', 'Caption', 'Comentarios', 'Métricas', 'Notas']) {
+      expect(screen.getByRole('button', { name: t })).toBeTruthy()
+    }
+    for (const t of ['Audio', 'Transcripción', 'Slides']) {
+      expect(screen.queryByRole('button', { name: t })).toBeNull()
+    }
+    expect(screen.queryByRole('button', { name: /^clips/i })).toBeNull()
   })
 })

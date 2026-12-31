@@ -10,6 +10,15 @@ import { confirmDialog, toast } from './Toast'
 const TABS = ['Media', 'Clips', 'Audio', 'Transcripción', 'Caption', 'Comentarios', 'Métricas', 'Slides', 'Notas'] as const
 type Tab = (typeof TABS)[number]
 
+// Tabs that make sense per post type: clips & transcription need a video file,
+// slides need a slideshow, the audio track exists on videos and slideshows
+// (musicMeta.playUrl). Unknown/other types get the minimal set.
+const TABS_BY_TYPE: Record<string, readonly Tab[]> = {
+  Video: ['Media', 'Clips', 'Audio', 'Transcripción', 'Caption', 'Comentarios', 'Métricas', 'Notas'],
+  Slideshow: ['Media', 'Audio', 'Caption', 'Comentarios', 'Métricas', 'Slides', 'Notas'],
+}
+const DEFAULT_TABS: readonly Tab[] = ['Media', 'Caption', 'Comentarios', 'Métricas', 'Notas']
+
 function fmt(n: number | null | undefined): string {
   if (n == null || n < 0) return '—'
   return n.toLocaleString()
@@ -181,8 +190,7 @@ export default function PostModal({
   const media = post.media
   const isVideo = post.type === 'Video'
   const isSlideshow = post.type === 'Slideshow'
-  // TikTok slideshows also carry a music track (musicMeta.playUrl)
-  const hasAudio = isVideo || isSlideshow
+  const visibleTabs = TABS_BY_TYPE[post.type] ?? DEFAULT_TABS
   const assignedIds = (post.categories ?? []).map((c) => c.id)
 
   const toggleCat = async (id: number) => {
@@ -261,26 +269,23 @@ export default function PostModal({
           </div>
         </div>
 
-        {/* Tabs */}
+        {/* Tabs — only the ones that apply to this post type */}
         <div className="flex gap-1 px-5 pt-3 border-b border-border overflow-x-auto">
-          {TABS.map((t) => {
-            if (t === 'Clips' && !isVideo) return null
-            return (
-              <button
-                key={t}
-                onClick={() => setTab(t)}
-                className={`px-3 py-2.5 text-xs font-medium -mb-px border-b-2 whitespace-nowrap transition ${
-                  tab === t
-                    ? 'text-white border-accent'
-                    : 'text-gray-400 border-transparent hover:text-gray-200'
-                }`}
-              >
-                {t}
-                {t === 'Clips' && post.clips.length > 0 && ` (${post.clips.length})`}
-                {t === 'Slides' && post.slides.length > 0 && ` (${post.slides.length})`}
-              </button>
-            )
-          })}
+          {visibleTabs.map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`px-3 py-2.5 text-xs font-medium -mb-px border-b-2 whitespace-nowrap transition ${
+                tab === t
+                  ? 'text-white border-accent'
+                  : 'text-gray-400 border-transparent hover:text-gray-200'
+              }`}
+            >
+              {t}
+              {t === 'Clips' && post.clips.length > 0 && ` (${post.clips.length})`}
+              {t === 'Slides' && post.slides.length > 0 && ` (${post.slides.length})`}
+            </button>
+          ))}
         </div>
 
         {/* Categories — Notion-style tags */}
@@ -411,9 +416,7 @@ export default function PostModal({
           {/* AUDIO — isolated audio player */}
           {tab === 'Audio' && (
             <div className="space-y-4">
-              {!hasAudio && <p className="text-sm text-gray-500">Este post no tiene audio (no es un video ni slideshow).</p>}
-              {hasAudio && (
-                <div className="rounded-md bg-panel border border-border p-4 space-y-3">
+              <div className="rounded-md bg-panel border border-border p-4 space-y-3">
                   <p className="text-[11px] font-medium text-gray-500">Pista de audio</p>
                   {post.audio_url ? (
                     <audio src={post.audio_url} controls className="w-full" />
@@ -436,28 +439,22 @@ export default function PostModal({
                       {(post.music as Record<string, string>).artist_name ?? ''}
                     </p>
                   )}
-                </div>
-              )}
+              </div>
             </div>
           )}
 
           {/* TRANSCRIPTION */}
           {tab === 'Transcripción' && (
             <div className="space-y-4">
-              {!isVideo && <p className="text-sm text-gray-500">Solo los videos tienen transcripción (los slideshows usan OCR).</p>}
-              {isVideo && (
-                <>
-                  <ActionButton
-                    label={post.transcript ? 'Re-transcribir' : 'Transcribir audio'}
-                    onRun={() => runJob(() => api.transcribe(post.id))}
-                    busy={false}
-                  />
-                  {post.transcript ? (
-                    <TranscriptPanel post={post} />
-                  ) : (
-                    <p className="text-sm text-gray-500">Aún no hay transcripción.</p>
-                  )}
-                </>
+              <ActionButton
+                label={post.transcript ? 'Re-transcribir' : 'Transcribir audio'}
+                onRun={() => runJob(() => api.transcribe(post.id))}
+                busy={false}
+              />
+              {post.transcript ? (
+                <TranscriptPanel post={post} />
+              ) : (
+                <p className="text-sm text-gray-500">Aún no hay transcripción.</p>
               )}
             </div>
           )}
@@ -647,14 +644,13 @@ export default function PostModal({
         {/* SLIDES — one slate per slideshow image, red drawing */}
           {tab === 'Slides' && (
             <div className="space-y-4">
-              {!isSlideshow && <p className="text-sm text-gray-500">Este post no es un slideshow.</p>}
-              {isSlideshow && post.slides.length === 0 && (
+              {post.slides.length === 0 && (
                 <div className="space-y-3">
                   <p className="text-sm text-gray-500">No hay slides descargados.</p>
                   <ActionButton label="Descargar media" onRun={() => runJob(() => api.downloadMedia(post.id))} busy={false} />
                 </div>
               )}
-              {isSlideshow && post.slides.length > 0 && (
+              {post.slides.length > 0 && (
                 <>
                   <div className="flex items-center gap-2 flex-wrap">
                     <div className="flex gap-1">
